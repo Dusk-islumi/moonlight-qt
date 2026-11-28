@@ -4,6 +4,7 @@ permissions:
   contents: read
 
 on:
+  workflow_dispatch:
   workflow_call:
     inputs:
       ci_version:
@@ -12,22 +13,26 @@ on:
 
 jobs:
   build:
-    env:
-      CI_VERSION: ${{ inputs.ci_version }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Windows
+          # Windows ARM64 build for this fork
           - os: windows-2025
             qt_version: 6.12.1
-          # macOS
-          - os: macos-26
-            qt_version: 6.11.3
 
     runs-on: ${{ matrix.os }}
 
     steps:
+      - name: Set CI version
+        shell: pwsh
+        run: |
+          $ver = "${{ inputs.ci_version }}"
+          if ([string]::IsNullOrWhiteSpace($ver)) {
+            $ver = "${{ github.sha }}".Substring(0, 6)
+          }
+          "CI_VERSION=$ver" >> $env:GITHUB_ENV
+
       - name: Checkout Repository
         uses: actions/checkout@v5
         with:
@@ -38,19 +43,13 @@ jobs:
         if: runner.os == 'Windows'
         run: powershell ./setup-deps.ps1
 
-      - name: Install create-dmg (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          brew install node
-          npm install --global create-dmg
-
-      - name: Install Qt
+      - name: Install Qt (Host x64 tools)
         uses: jurplel/install-qt-action@v4
         with:
           cache: true
-          set-env: ${{ runner.os != 'Windows' }}
-          add-tools-to-path: ${{ runner.os != 'Windows' }}
-          tools: ${{ runner.os == 'Windows' && 'tools_qtcreator_gui' || '' }}
+          set-env: false
+          add-tools-to-path: false
+          tools: 'tools_qtcreator_gui'
           version: ${{ matrix.qt_version }}
           aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e'
 
@@ -64,15 +63,6 @@ jobs:
           arch: win64_msvc2022_arm64_cross_compiled
           version: ${{ matrix.qt_version }}
 
-      - name: Build x64 binaries (Windows)
-        if: runner.os == 'Windows'
-        shell: cmd
-        run: |
-          set "PATH=%QT_PATH%;%PATH%"
-          scripts\build-arch.bat Release x64
-        env:
-          QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_64\bin
-
       - name: Build ARM64 binaries (Windows)
         if: runner.os == 'Windows'
         shell: cmd
@@ -82,22 +72,20 @@ jobs:
         env:
           QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_arm64\bin
 
-      - name: Build Package
-        shell: pwsh
-        run: |
-          if ($Env:RUNNER_OS -eq "Windows") {
-            cmd /c scripts\generate-bundle.bat Release
-          } else {
-            bash scripts/generate-dmg.sh Release
-          }
-
-      - name: Upload Binaries (Windows x64)
-        uses: actions/upload-artifact@v6
+      - name: Verify ARM64 binary and comctl32 import (Windows)
         if: runner.os == 'Windows'
-        with:
-          name: Moonlight-${{ runner.os }}-x64-${{ env.CI_VERSION }}
-          path: build/deploy-x64-release/*
-          if-no-files-found: error
+        shell: cmd
+        run: |
+          call scripts\find-vswhere.bat
+          for /f "usebackq delims=" %%i in (`%VSWHERE% -latest -property installationPath`) do (
+            call "%%i\VC\Auxiliary\Build\vcvarsall.bat" amd64_arm64
+          )
+          echo === libs\windows\lib\arm64 ===
+          dir /b libs\windows\lib\arm64
+          echo === dumpbin /headers (machine) ===
+          dumpbin /headers build\build-arm64-release\app\release\Moonlight.exe | findstr /i "machine"
+          echo === dumpbin /imports (COMCTL32 / Subclass) ===
+          dumpbin /imports build\build-arm64-release\app\release\Moonlight.exe | findstr /i "COMCTL32 SetWindowSubclass RemoveWindowSubclass DefSubclassProc"
 
       - name: Upload Binaries (Windows arm64)
         uses: actions/upload-artifact@v6
@@ -107,20 +95,19 @@ jobs:
           path: build/deploy-arm64-release/*
           if-no-files-found: error
 
-      - name: Upload Binaries (macOS)
+      - name: Upload Portable Zip (Windows arm64)
         uses: actions/upload-artifact@v6
-        if: runner.os == 'macOS'
+        if: runner.os == 'Windows'
         with:
-          name: Moonlight-${{ runner.os }}-${{ env.CI_VERSION }}
-          path: build/installer-Release/*.dmg
+          name: MoonlightPortable-${{ runner.os }}-arm64-${{ env.CI_VERSION }}
+          path: build/installer-arm64-release/*.zip
           compression-level: 0
           if-no-files-found: error
 
       - name: Upload Symbols
         uses: actions/upload-artifact@v6
         with:
-          name: zDevDbgSyms-${{ runner.os }}-${{ env.CI_VERSION }}
+          name: zDevDbgSyms-${{ runner.os }}-arm64-${{ env.CI_VERSION }}
           path: |
-            build/installer-*/*.dsym/*
-            build/symbols-*/*.pdb
+            build/symbols-arm64-release/*.pdb
           if-no-files-found: error
