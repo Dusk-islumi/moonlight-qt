@@ -127,6 +127,19 @@ void SdlInputHandler::handleAbsoluteFingerEvent(SDL_TouchFingerEvent* event)
         }
 
         if (isPen) {
+#ifdef Q_OS_WIN32
+            // On Windows, winpen.cpp handles pen input directly via WM_POINTER
+            // (with pressure, tilt, eraser, barrel button, and hover). Skip SDL's
+            // "pen" touch device here so each stroke is not sent twice to the host.
+            if (m_PenHwnd != nullptr) {
+                if (!m_LoggedSkippedSdlPen) {
+                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                                "Skipping SDL \"pen\" touch event (owned by native Win32 WM_POINTER pen hook)");
+                    m_LoggedSkippedSdlPen = true;
+                }
+                return;
+            }
+#endif
             LiSendPenEvent(eventType, LI_TOOL_TYPE_PEN, 0, vidrelx / dst.w, vidrely / dst.h, event->pressure,
                            0.0f, 0.0f, LI_ROT_UNKNOWN, LI_TILT_UNKNOWN);
         }

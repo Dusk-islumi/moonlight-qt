@@ -218,6 +218,10 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
 
 SdlInputHandler::~SdlInputHandler()
 {
+#ifdef Q_OS_WIN32
+    removeWin32PenHook();
+#endif
+
     for (int i = 0; i < MAX_GAMEPADS; i++) {
         if (m_GamepadState[i].mouseEmulationTimer != 0) {
             Session::get()->notifyMouseEmulationMode(false);
@@ -268,6 +272,11 @@ SdlInputHandler::~SdlInputHandler()
 void SdlInputHandler::setWindow(SDL_Window *window)
 {
     m_Window = window;
+
+#ifdef Q_OS_WIN32
+    removeWin32PenHook();
+    installWin32PenHook();
+#endif
 }
 
 void SdlInputHandler::notifyFocusLost()
@@ -353,6 +362,14 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
 void SdlInputHandler::setCaptureActive(bool active)
 {
     if (active) {
+#ifdef Q_OS_WIN32
+        // Re-install our Win32 WM_POINTER subclass if SDL recreated the HWND
+        // (e.g. during software renderer creation).
+        if (m_Window != nullptr && m_PenHwnd == nullptr) {
+            installWin32PenHook();
+        }
+#endif
+
         // If we're in relative mode, try to activate SDL's relative mouse mode
         if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {
             // Relative mouse mode didn't work or was disabled, so we'll just hide the cursor
