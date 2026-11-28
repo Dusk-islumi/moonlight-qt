@@ -86,8 +86,21 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
                     "Detected show mouse combo");
 
         if (!SDL_GetRelativeMouseMode()) {
+#ifdef Q_OS_WIN32
+            if (m_AbsoluteMouseMode && m_AlwaysShowLocalCursor) {
+                // User explicitly pressed Ctrl+Alt+Shift+C to hide the local cursor for this session.
+                m_AlwaysShowLocalCursor = false;
+                m_MouseCursorCapturedVisibilityState = SDL_DISABLE;
+                SDL_ShowCursor(SDL_DISABLE);
+            }
+            else {
+                m_MouseCursorCapturedVisibilityState = !m_MouseCursorCapturedVisibilityState;
+                SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
+            }
+#else
             m_MouseCursorCapturedVisibilityState = !m_MouseCursorCapturedVisibilityState;
             SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
+#endif
         }
         else {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,

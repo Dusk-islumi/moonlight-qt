@@ -132,6 +132,7 @@ public:
     Q_PROPERTY(bool enableMdns MEMBER enableMdns NOTIFY enableMdnsChanged)
     Q_PROPERTY(bool quitAppAfter MEMBER quitAppAfter NOTIFY quitAppAfterChanged)
     Q_PROPERTY(bool absoluteMouseMode MEMBER absoluteMouseMode NOTIFY absoluteMouseModeChanged)
+    Q_PROPERTY(bool alwaysShowLocalCursor READ getAlwaysShowLocalCursor WRITE setAlwaysShowLocalCursor NOTIFY alwaysShowLocalCursorChanged)
     Q_PROPERTY(bool absoluteTouchMode MEMBER absoluteTouchMode NOTIFY absoluteTouchModeChanged)
     Q_PROPERTY(bool framePacing MEMBER framePacing NOTIFY framePacingChanged)
     Q_PROPERTY(bool connectionWarnings MEMBER connectionWarnings NOTIFY connectionWarningsChanged)
@@ -160,6 +161,15 @@ public:
 
     Q_INVOKABLE bool retranslate();
 
+    // Windows-only preference (defaults to true on Windows, false elsewhere).
+    // Keeps the local cursor visible in remote-desktop (absolute) mouse mode.
+    // Note: Cursor shape cannot be synchronized because the Moonlight streaming
+    // protocol has no cursor shape channel; the client always renders the local
+    // OS arrow/text cursor. Users who want custom cursor shapes must supply
+    // their own PNG cursor assets.
+    bool getAlwaysShowLocalCursor() const;
+    void setAlwaysShowLocalCursor(bool alwaysShow);
+
     // Directly accessible members for preferences
     int width;
     int height;
@@ -174,6 +184,7 @@ public:
     bool enableMdns;
     bool quitAppAfter;
     bool absoluteMouseMode;
+    bool alwaysShowLocalCursor;
     bool absoluteTouchMode;
     bool framePacing;
     bool connectionWarnings;
@@ -214,6 +225,7 @@ signals:
     void enableMdnsChanged();
     void quitAppAfterChanged();
     void absoluteMouseModeChanged();
+    void alwaysShowLocalCursorChanged();
     void absoluteTouchModeChanged();
     void audioConfigChanged();
     void videoCodecConfigChanged();

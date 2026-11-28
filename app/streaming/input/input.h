@@ -265,6 +265,8 @@ private:
     bool m_PenHovering = false;
     bool m_LoggedWinPenActive = false;
     bool m_LoggedSkippedSdlPen = false;
+    bool m_AlwaysShowLocalCursor = false;
+    SDL_Cursor* m_SystemArrowCursor = nullptr;
 #endif
 
     static const int k_ButtonMap[];

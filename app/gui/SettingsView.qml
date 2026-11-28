@@ -1347,6 +1347,35 @@ Flickable {
                                   qsTr("NOTE: Due to a bug in GeForce Experience, this option may not work properly if your host PC has multiple monitors.")
                 }
 
+                CheckBox {
+                    id: alwaysShowLocalCursorCheck
+                    hoverEnabled: true
+                    width: parent.width
+                    visible: SystemProperties.isWindows
+                    text: qsTr("Always show local cursor (remote desktop / second screen)")
+                    font.pointSize: 12
+                    checked: StreamingPreferences.alwaysShowLocalCursor
+                    onCheckedChanged: {
+                        StreamingPreferences.alwaysShowLocalCursor = checked
+                    }
+
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 10000
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Keeps the local Windows cursor visible while in remote desktop mouse mode. Cursor shape cannot be synchronized because the streaming protocol has no cursor shape channel.")
+                }
+
+                Label {
+                    id: alwaysShowLocalCursorHint
+                    width: parent.width
+                    visible: SystemProperties.isWindows
+                    leftPadding: 32
+                    text: qsTr("To avoid double cursors, disable host cursor capture/compositing in Apollo or Sunshine (or uncheck this option to use only the host cursor). Local cursor shape is not synchronized with the host.")
+                    font.pointSize: 9
+                    opacity: 0.8
+                    wrapMode: Text.Wrap
+                }
+
                 Row {
                     spacing: 5
                     width: parent.width

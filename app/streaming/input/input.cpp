@@ -34,6 +34,9 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
       m_DragTimer(0),
       m_DragButton(0),
       m_NumFingersDown(0)
+#ifdef Q_OS_WIN32
+      , m_AlwaysShowLocalCursor(prefs.getAlwaysShowLocalCursor())
+#endif
 {
     // System keys are always captured when running without a DE
     if (!WMUtils::isRunningDesktopEnvironment()) {
@@ -220,6 +223,10 @@ SdlInputHandler::~SdlInputHandler()
 {
 #ifdef Q_OS_WIN32
     removeWin32PenHook();
+    if (m_SystemArrowCursor != nullptr) {
+        SDL_FreeCursor(m_SystemArrowCursor);
+        m_SystemArrowCursor = nullptr;
+    }
 #endif
 
     for (int i = 0; i < MAX_GAMEPADS; i++) {
@@ -372,8 +379,25 @@ void SdlInputHandler::setCaptureActive(bool active)
 
         // If we're in relative mode, try to activate SDL's relative mouse mode
         if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {
+#ifdef Q_OS_WIN32
+            // In Windows remote-desktop / second-screen mode with alwaysShowLocalCursor
+            // enabled, keep the local system cursor visible (SDL_ENABLE) instead of
+            // hiding it. Cursor shape cannot be synchronized (the protocol has no
+            // cursor shape channel, so the client always shows the local OS cursor;
+            // custom cursor shapes require user-supplied PNG cursor assets).
+            if (m_AbsoluteMouseMode && m_AlwaysShowLocalCursor) {
+                if (SDL_ShowCursor(SDL_QUERY) != SDL_ENABLE) {
+                    SDL_ShowCursor(SDL_ENABLE);
+                }
+            }
+            else {
+                // Relative mouse mode didn't work or was disabled, so we'll just hide the cursor
+                SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
+            }
+#else
             // Relative mouse mode didn't work or was disabled, so we'll just hide the cursor
             SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
+#endif
             m_FakeMouseCaptureActive = true;
         }
 

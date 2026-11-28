@@ -163,7 +163,28 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
 
         // Adjust the cursor visibility if applicable
         if (mouseInVideoRegion ^ m_MouseWasInVideoRegion) {
-            SDL_ShowCursor((mouseInVideoRegion && m_MouseCursorCapturedVisibilityState == SDL_DISABLE) ? SDL_DISABLE : SDL_ENABLE);
+#ifdef Q_OS_WIN32
+            if (m_AlwaysShowLocalCursor) {
+                // Keep local cursor constantly enabled without toggling visibility on
+                // video-region transitions (prevents flicker in second-screen mode).
+                // Cursor shape cannot be synchronized because the streaming protocol
+                // has no cursor shape channel; restore the system arrow when leaving
+                // the video region.
+                if (SDL_ShowCursor(SDL_QUERY) != SDL_ENABLE) {
+                    SDL_ShowCursor(SDL_ENABLE);
+                }
+                if (!mouseInVideoRegion) {
+                    if (m_SystemArrowCursor == nullptr) {
+                        m_SystemArrowCursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
+                    }
+                    SDL_SetCursor(m_SystemArrowCursor != nullptr ? m_SystemArrowCursor : SDL_GetDefaultCursor());
+                }
+            }
+            else
+#endif
+            {
+                SDL_ShowCursor((mouseInVideoRegion && m_MouseCursorCapturedVisibilityState == SDL_DISABLE) ? SDL_DISABLE : SDL_ENABLE);
+            }
             if (!mouseInVideoRegion && buttonState != 0) {
                 // If we still have a button pressed on leave, wait for that to come up
                 // before we stop sending mouse position events.

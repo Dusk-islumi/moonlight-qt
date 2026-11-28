@@ -20,6 +20,12 @@ You can follow development on our [Discord server](https://moonlight-stream.org/
  - Gamepad support with force feedback and motion controls for up to 16 players
  - Support for both pointer capture (for games) and direct mouse control (for remote desktop)
  - Support for passing system-wide keyboard shortcuts like Alt+Tab to the host
+
+### Windows Tablet / Second-Screen Notes (Fork Customizations)
+ - **Native Windows Pen Passthrough**: Uses Win32 `WM_POINTER` window subclassing on Windows to forward stylus pressure (quantized to 0..1024 by Windows), tilt, eraser, barrel button, and hover directly via `LiSendPenEvent()` without duplicate SDL pen events.
+ - **Always Show Local Cursor (Remote Desktop / Second Screen)**: Available on Windows in *Input Settings* (enabled by default). Keeps the local Windows cursor constantly visible in remote desktop mouse mode without flickering across video region boundaries.
+   - **Double-cursor avoidance**: Moonlight does not erase the host cursor from the decoded video stream. Disable cursor capture/compositing in Apollo/Sunshine if you want only the local cursor, or disable this option in Moonlight if you want only the host cursor.
+   - **Cursor shape limitation**: Cursor **shape** cannot be synchronized with the host because the Moonlight streaming protocol has no cursor shape channel. The client always displays the local OS arrow/text cursor; if custom cursor visuals are needed, supply your own PNG cursor assets.
  
 ## Downloads
 - [Windows, macOS, and Steam Link](https://github.com/moonlight-stream/moonlight-qt/releases)

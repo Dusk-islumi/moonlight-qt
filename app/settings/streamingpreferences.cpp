@@ -31,6 +31,7 @@
 #define SER_MDNS "mdns"
 #define SER_QUITAPPAFTER "quitAppAfter"
 #define SER_ABSMOUSEMODE "mouseacceleration"
+#define SER_ALWAYSSHOWLOCALCURSOR "alwaysshowlocalcursor"
 #define SER_ABSTOUCHMODE "abstouchmode"
 #define SER_STARTWINDOWED "startwindowed"
 #define SER_FRAMEPACING "framepacing"
@@ -136,6 +137,11 @@ void StreamingPreferences::reload()
     enableMdns = settings.value(SER_MDNS, true).toBool();
     quitAppAfter = settings.value(SER_QUITAPPAFTER, false).toBool();
     absoluteMouseMode = settings.value(SER_ABSMOUSEMODE, false).toBool();
+#ifdef Q_OS_WIN32
+    alwaysShowLocalCursor = settings.value(SER_ALWAYSSHOWLOCALCURSOR, true).toBool();
+#else
+    alwaysShowLocalCursor = false;
+#endif
     absoluteTouchMode = settings.value(SER_ABSTOUCHMODE, true).toBool();
     framePacing = settings.value(SER_FRAMEPACING, false).toBool();
     connectionWarnings = settings.value(SER_CONNWARNINGS, true).toBool();
@@ -336,6 +342,9 @@ void StreamingPreferences::save()
     settings.setValue(SER_MDNS, enableMdns);
     settings.setValue(SER_QUITAPPAFTER, quitAppAfter);
     settings.setValue(SER_ABSMOUSEMODE, absoluteMouseMode);
+#ifdef Q_OS_WIN32
+    settings.setValue(SER_ALWAYSSHOWLOCALCURSOR, alwaysShowLocalCursor);
+#endif
     settings.setValue(SER_ABSTOUCHMODE, absoluteTouchMode);
     settings.setValue(SER_FRAMEPACING, framePacing);
     settings.setValue(SER_CONNWARNINGS, connectionWarnings);
@@ -362,6 +371,27 @@ void StreamingPreferences::save()
     settings.setValue(SER_SWAPFACEBUTTONS, swapFaceButtons);
     settings.setValue(SER_CAPTURESYSKEYS, captureSysKeysMode);
     settings.setValue(SER_KEEPAWAKE, keepAwake);
+}
+
+bool StreamingPreferences::getAlwaysShowLocalCursor() const
+{
+#ifdef Q_OS_WIN32
+    return alwaysShowLocalCursor;
+#else
+    return false;
+#endif
+}
+
+void StreamingPreferences::setAlwaysShowLocalCursor(bool alwaysShow)
+{
+#ifdef Q_OS_WIN32
+    if (alwaysShowLocalCursor != alwaysShow) {
+        alwaysShowLocalCursor = alwaysShow;
+        emit alwaysShowLocalCursorChanged();
+    }
+#else
+    Q_UNUSED(alwaysShow);
+#endif
 }
 
 int StreamingPreferences::getDefaultBitrate(int width, int height, int fps, bool yuv444)
