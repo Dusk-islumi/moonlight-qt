@@ -73,7 +73,12 @@ void SdlInputHandler::installWin32PenHook()
     if (SetWindowSubclass(hwnd, penSubclassProc, k_PenSubclassId, reinterpret_cast<DWORD_PTR>(this))) {
         m_PenHwnd = hwnd;
         m_PenInContact = m_PenHovering = false;
-        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Native pen passthrough enabled");
+        m_ActiveWmTouches.clear();
+        m_IgnoredWmTouches.clear();
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Native Win32 WM_POINTER hook enabled (pen=on, native_touch_wmpointer=%s, absoluteTouchMode=%s)",
+                    m_NativeTouchWmPointer ? "enabled" : "disabled",
+                    m_AbsoluteTouchMode ? "true" : "false");
     }
     else {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
@@ -89,6 +94,26 @@ void SdlInputHandler::removeWin32PenHook()
         m_PenHwnd = nullptr;
     }
     m_PenInContact = m_PenHovering = false;
+    m_ActiveWmTouches.clear();
+    m_IgnoredWmTouches.clear();
+}
+
+static bool computeVideoDestinationRect(HWND hwnd, int streamWidth, int streamHeight, SDL_Rect& dst)
+{
+    RECT clientRect;
+    if (!GetClientRect(hwnd, &clientRect)) {
+        return false;
+    }
+
+    SDL_Rect src;
+    src.x = src.y = 0;
+    src.w = streamWidth;
+    src.h = streamHeight;
+    dst.x = dst.y = 0;
+    dst.w = clientRect.right - clientRect.left;
+    dst.h = clientRect.bottom - clientRect.top;
+    StreamUtils::scaleSourceToDestinationSurface(&src, &dst);
+    return dst.w > 0 && dst.h > 0;
 }
 
 bool SdlInputHandler::handleWin32PenMessage(unsigned int msg, uintptr_t wParam, intptr_t)
@@ -96,6 +121,8 @@ bool SdlInputHandler::handleWin32PenMessage(unsigned int msg, uintptr_t wParam, 
     if (msg == WM_NCDESTROY) {
         m_PenHwnd = nullptr;
         m_PenInContact = m_PenHovering = false;
+        m_ActiveWmTouches.clear();
+        m_IgnoredWmTouches.clear();
         return false;
     }
 
@@ -106,7 +133,15 @@ bool SdlInputHandler::handleWin32PenMessage(unsigned int msg, uintptr_t wParam, 
 
     UINT32 pointerId = GET_POINTERID_WPARAM(wParam);
     POINTER_INPUT_TYPE pointerType;
-    if (!GetPointerType(pointerId, &pointerType) || pointerType != PT_PEN) {
+    if (!GetPointerType(pointerId, &pointerType)) {
+        return false;
+    }
+
+    if (pointerType == PT_TOUCH) {
+        return handleWin32TouchMessage(msg, wParam, pointerId);
+    }
+
+    if (pointerType != PT_PEN) {
         return false;
     }
 
@@ -168,20 +203,8 @@ bool SdlInputHandler::handleWin32PenMessage(unsigned int msg, uintptr_t wParam, 
         frames.assign(1, latest);
     }
 
-    RECT clientRect;
-    if (!GetClientRect(hwnd, &clientRect)) {
-        return true;
-    }
-
-    SDL_Rect src, dst;
-    src.x = src.y = 0;
-    src.w = m_StreamWidth;
-    src.h = m_StreamHeight;
-    dst.x = dst.y = 0;
-    dst.w = clientRect.right - clientRect.left;
-    dst.h = clientRect.bottom - clientRect.top;
-    StreamUtils::scaleSourceToDestinationSurface(&src, &dst);
-    if (dst.w <= 0 || dst.h <= 0) {
+    SDL_Rect dst;
+    if (!computeVideoDestinationRect(hwnd, m_StreamWidth, m_StreamHeight, dst)) {
         return true;
     }
 
@@ -279,6 +302,169 @@ bool SdlInputHandler::handleWin32PenMessage(unsigned int msg, uintptr_t wParam, 
             disableTouchFeedback();
             m_DisabledTouchFeedback = true;
         }
+    }
+
+    return true;
+}
+
+bool SdlInputHandler::handleWin32TouchMessage(unsigned int msg, uintptr_t, uint32_t pointerId)
+{
+    // Opt-in only and strictly limited to absolute touch mode.
+    // Never intercept relative touch (virtual trackpad) mode.
+    if (!m_NativeTouchWmPointer || !m_AbsoluteTouchMode) {
+        return false;
+    }
+
+    HWND hwnd = static_cast<HWND>(m_PenHwnd);
+    if (hwnd == nullptr) {
+        return false;
+    }
+
+    if (msg == WM_POINTERCAPTURECHANGED) {
+        if (m_ActiveWmTouches.remove(pointerId)) {
+            LiSendTouchEvent(LI_TOUCH_EVENT_CANCEL, pointerId, 0.0f, 0.0f, 0.0f,
+                             0.0f, 0.0f, LI_ROT_UNKNOWN);
+        }
+        m_IgnoredWmTouches.remove(pointerId);
+        return false;
+    }
+
+    // Consume follow-up messages for palm/non-confident contacts we already rejected
+    // so Windows does not turn them into mouse clicks or cursor jumps.
+    if (m_IgnoredWmTouches.contains(pointerId)) {
+        if (msg == WM_POINTERUP || msg == WM_POINTERLEAVE) {
+            m_IgnoredWmTouches.remove(pointerId);
+        }
+        return true;
+    }
+
+    bool isTracked = m_ActiveWmTouches.contains(pointerId);
+    bool canTakeOver = (LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS) != 0 && isCaptureActive();
+
+    if (!isTracked) {
+        if (!canTakeOver) {
+            return false;
+        }
+
+        // Let a touch-up we never saw the matching touch-down for fall through to
+        // SDL, so it doesn't end up with a stuck mouse button.
+        if (msg == WM_POINTERUP) {
+            return false;
+        }
+    }
+
+    if (msg == WM_POINTERLEAVE) {
+        if (m_ActiveWmTouches.remove(pointerId)) {
+            LiSendTouchEvent(LI_TOUCH_EVENT_CANCEL, pointerId, 0.0f, 0.0f, 0.0f,
+                             0.0f, 0.0f, LI_ROT_UNKNOWN);
+        }
+        return isTracked || canTakeOver;
+    }
+
+    POINTER_TOUCH_INFO latest;
+    if (!GetPointerTouchInfo(pointerId, &latest)) {
+        return isTracked;
+    }
+
+    // Replay coalesced samples oldest-first (history is returned newest-first).
+    std::vector<POINTER_TOUCH_INFO> frames;
+    UINT32 historyCount = latest.pointerInfo.historyCount;
+    if (msg == WM_POINTERUPDATE && historyCount > 1) {
+        frames.resize(historyCount);
+        if (GetPointerTouchInfoHistory(pointerId, &historyCount, frames.data())) {
+            frames.resize(historyCount);
+            std::reverse(frames.begin(), frames.end());
+        }
+        else {
+            frames.assign(1, latest);
+        }
+    }
+    else {
+        frames.assign(1, latest);
+    }
+
+    SDL_Rect dst;
+    if (!computeVideoDestinationRect(hwnd, m_StreamWidth, m_StreamHeight, dst)) {
+        return true;
+    }
+
+    bool sentEvent = false;
+    for (const POINTER_TOUCH_INFO& frame : frames) {
+        const POINTER_FLAGS flags = frame.pointerInfo.pointerFlags;
+        const bool inContact = (flags & POINTER_FLAG_INCONTACT) != 0;
+        const bool canceled = (flags & POINTER_FLAG_CANCELED) != 0;
+        const bool confident = (flags & POINTER_FLAG_CONFIDENCE) != 0;
+
+        // Palm rejection & OS cancellation: cancel tracked contact or swallow untracked
+        // non-confident contact so palm touches never jump the cursor or click.
+        if (canceled || !confident) {
+            if (m_ActiveWmTouches.remove(pointerId)) {
+                LiSendTouchEvent(LI_TOUCH_EVENT_CANCEL, pointerId, 0.0f, 0.0f, 0.0f,
+                                 0.0f, 0.0f, LI_ROT_UNKNOWN);
+                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                            "[TouchDiag/WM_POINTER] event=CANCEL pointerId=%u active=%d (canceled=%d confident=%d)",
+                            pointerId, (int)m_ActiveWmTouches.count(), canceled ? 1 : 0, confident ? 1 : 0);
+            }
+            if (inContact && !canceled) {
+                m_IgnoredWmTouches.insert(pointerId);
+            }
+            break;
+        }
+
+        POINT pt = frame.pointerInfo.ptPixelLocation;
+        ScreenToClient(hwnd, &pt);
+        float x = std::clamp((pt.x - dst.x) / (float)dst.w, 0.0f, 1.0f);
+        float y = std::clamp((pt.y - dst.y) / (float)dst.h, 0.0f, 1.0f);
+
+        float pressure = 0.0f;
+        if (frame.touchMask & TOUCH_MASK_PRESSURE) {
+            pressure = std::clamp(frame.pressure / 1024.0f, 0.0f, 1.0f);
+        }
+
+        float contactAreaMajor = 0.0f;
+        float contactAreaMinor = 0.0f;
+        if (frame.touchMask & TOUCH_MASK_CONTACTAREA) {
+            float w = std::clamp((frame.rcContact.right - frame.rcContact.left) / (float)dst.w, 0.0f, 1.0f);
+            float h = std::clamp((frame.rcContact.bottom - frame.rcContact.top) / (float)dst.h, 0.0f, 1.0f);
+            contactAreaMajor = (std::max)(w, h);
+            contactAreaMinor = (std::min)(w, h);
+        }
+
+        uint16_t rotation = (frame.touchMask & TOUCH_MASK_ORIENTATION) ?
+                                (uint16_t)(frame.orientation % 360) : LI_ROT_UNKNOWN;
+
+        uint8_t eventType;
+        if (inContact) {
+            bool wasTracked = m_ActiveWmTouches.contains(pointerId);
+            eventType = wasTracked ? LI_TOUCH_EVENT_MOVE : LI_TOUCH_EVENT_DOWN;
+            if (!wasTracked) {
+                m_ActiveWmTouches.insert(pointerId);
+                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                            "[TouchDiag/WM_POINTER] event=DOWN pointerId=%u active=%d norm=(%.3f,%.3f)",
+                            pointerId, (int)m_ActiveWmTouches.count(), x, y);
+            }
+        }
+        else if (m_ActiveWmTouches.contains(pointerId)) {
+            eventType = LI_TOUCH_EVENT_UP;
+            pressure = 0.0f;
+            m_ActiveWmTouches.remove(pointerId);
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                        "[TouchDiag/WM_POINTER] event=UP pointerId=%u active=%d norm=(%.3f,%.3f)",
+                        pointerId, (int)m_ActiveWmTouches.count(), x, y);
+        }
+        else {
+            continue;
+        }
+
+        if (LiSendTouchEvent(eventType, pointerId, x, y, pressure,
+                             contactAreaMajor, contactAreaMinor, rotation) == 0) {
+            sentEvent = true;
+        }
+    }
+
+    if (sentEvent && !m_DisabledTouchFeedback) {
+        disableTouchFeedback();
+        m_DisabledTouchFeedback = true;
     }
 
     return true;

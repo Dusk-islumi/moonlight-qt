@@ -110,14 +110,23 @@ void SdlInputHandler::handleAbsoluteFingerEvent(SDL_TouchFingerEvent* event)
     }
 
     // Try to send it as a native pen/touch event, otherwise fall back to our touch emulation
-    if (LiGetHostFeatureFlags() & LI_FF_PEN_TOUCH_EVENTS) {
+    uint32_t hostFlags = LiGetHostFeatureFlags();
+    if (hostFlags & LI_FF_PEN_TOUCH_EVENTS) {
 #if SDL_VERSION_ATLEAST(2, 0, 22)
         bool isPen = false;
+#ifdef Q_OS_WIN32
+        const char* resolvedTouchName = "<unknown>";
+#endif
 
         int numTouchDevices = SDL_GetNumTouchDevices();
         for (int i = 0; i < numTouchDevices; i++) {
             if (event->touchId == SDL_GetTouchDevice(i)) {
                 const char* touchName = SDL_GetTouchName(i);
+#ifdef Q_OS_WIN32
+                if (touchName != nullptr) {
+                    resolvedTouchName = touchName;
+                }
+#endif
 
                 // SDL will report "pen" as the name of pen input devices on Windows.
                 // https://github.com/libsdl-org/SDL/pull/5926
@@ -146,6 +155,43 @@ void SdlInputHandler::handleAbsoluteFingerEvent(SDL_TouchFingerEvent* event)
         else
 #endif
         {
+#ifdef Q_OS_WIN32
+            // When opt-in WM_POINTER PT_TOUCH handling is active, skip SDL touch
+            // delivery here so no finger can be forwarded twice.
+            if (m_NativeTouchWmPointer && m_PenHwnd != nullptr) {
+                if (!m_LoggedSkippedSdlTouch) {
+                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                                "Skipping SDL touch event in absolute touch mode (owned by opt-in WM_POINTER PT_TOUCH hook)");
+                    m_LoggedSkippedSdlTouch = true;
+                }
+                return;
+            }
+
+            if (event->type != SDL_FINGERMOTION ||
+                event->timestamp - m_LastAbsTouchDiagMotionLogMs >= 150) {
+                if (event->type == SDL_FINGERMOTION) {
+                    m_LastAbsTouchDiagMotionLogMs = event->timestamp;
+                }
+                int deviceType = -1;
+#if SDL_VERSION_ATLEAST(2, 0, 10)
+                deviceType = (int)SDL_GetTouchDeviceType(event->touchId);
+#endif
+#if !SDL_VERSION_ATLEAST(2, 0, 22)
+                const char* resolvedTouchName = "<unsupported-sdl-ver>";
+#endif
+                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                            "[TouchDiag/Abs] send=LiSendTouchEvent eventType=%u touchId=%lld fingerId=%lld pointerId=%u deviceType=%d touchName=\"%s\" hostFlags=0x%x norm=(%.3f,%.3f)",
+                            eventType,
+                            (long long)event->touchId,
+                            (long long)event->fingerId,
+                            pointerId,
+                            deviceType,
+                            resolvedTouchName,
+                            hostFlags,
+                            vidrelx / dst.w,
+                            vidrely / dst.h);
+            }
+#endif
             LiSendTouchEvent(eventType, pointerId, vidrelx / dst.w, vidrely / dst.h, event->pressure,
                              0.0f, 0.0f, LI_ROT_UNKNOWN);
         }
@@ -157,6 +203,15 @@ void SdlInputHandler::handleAbsoluteFingerEvent(SDL_TouchFingerEvent* event)
         }
     }
     else {
+#ifdef Q_OS_WIN32
+        if (event->type != SDL_FINGERMOTION) {
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                        "[TouchDiag/Abs] fallback=emulateAbsoluteFingerEvent touchId=%lld fingerId=%lld hostFlags=0x%x (LI_FF_PEN_TOUCH_EVENTS not set)",
+                        (long long)event->touchId,
+                        (long long)event->fingerId,
+                        hostFlags);
+        }
+#endif
         emulateAbsoluteFingerEvent(event);
     }
 }

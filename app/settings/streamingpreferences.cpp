@@ -33,6 +33,7 @@
 #define SER_ABSMOUSEMODE "mouseacceleration"
 #define SER_ALWAYSSHOWLOCALCURSOR "alwaysshowlocalcursor"
 #define SER_ABSTOUCHMODE "abstouchmode"
+#define SER_NATIVETOUCHWMPOINTER "native_touch_wmpointer"
 #define SER_STARTWINDOWED "startwindowed"
 #define SER_FRAMEPACING "framepacing"
 #define SER_CONNWARNINGS "connwarnings"
@@ -143,6 +144,15 @@ void StreamingPreferences::reload()
     alwaysShowLocalCursor = false;
 #endif
     absoluteTouchMode = settings.value(SER_ABSTOUCHMODE, true).toBool();
+#ifdef Q_OS_WIN32
+    {
+        // Support both boolean (true/false) and string ("enabled"/"1") INI values.
+        QString rawVal = settings.value(SER_NATIVETOUCHWMPOINTER, false).toString().trimmed().toLower();
+        nativeTouchWmPointer = (rawVal == "true" || rawVal == "1" || rawVal == "enabled");
+    }
+#else
+    nativeTouchWmPointer = false;
+#endif
     framePacing = settings.value(SER_FRAMEPACING, false).toBool();
     connectionWarnings = settings.value(SER_CONNWARNINGS, true).toBool();
     configurationWarnings = settings.value(SER_CONFWARNINGS, true).toBool();
@@ -346,6 +356,9 @@ void StreamingPreferences::save()
     settings.setValue(SER_ALWAYSSHOWLOCALCURSOR, alwaysShowLocalCursor);
 #endif
     settings.setValue(SER_ABSTOUCHMODE, absoluteTouchMode);
+#ifdef Q_OS_WIN32
+    settings.setValue(SER_NATIVETOUCHWMPOINTER, nativeTouchWmPointer);
+#endif
     settings.setValue(SER_FRAMEPACING, framePacing);
     settings.setValue(SER_CONNWARNINGS, connectionWarnings);
     settings.setValue(SER_CONFWARNINGS, configurationWarnings);
@@ -391,6 +404,27 @@ void StreamingPreferences::setAlwaysShowLocalCursor(bool alwaysShow)
     }
 #else
     Q_UNUSED(alwaysShow);
+#endif
+}
+
+bool StreamingPreferences::getNativeTouchWmPointer() const
+{
+#ifdef Q_OS_WIN32
+    return nativeTouchWmPointer;
+#else
+    return false;
+#endif
+}
+
+void StreamingPreferences::setNativeTouchWmPointer(bool enabled)
+{
+#ifdef Q_OS_WIN32
+    if (nativeTouchWmPointer != enabled) {
+        nativeTouchWmPointer = enabled;
+        emit nativeTouchWmPointerChanged();
+    }
+#else
+    Q_UNUSED(enabled);
 #endif
 }
 

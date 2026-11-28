@@ -1469,6 +1469,25 @@ Flickable {
                 }
 
                 CheckBox {
+                    id: nativeTouchWmPointerCheck
+                    hoverEnabled: true
+                    width: parent.width
+                    visible: SystemProperties.isWindows
+                    enabled: StreamingPreferences.absoluteTouchMode
+                    text: qsTr("Use native Windows WM_POINTER multi-touch (opt-in)")
+                    font.pointSize: 12
+                    checked: StreamingPreferences.nativeTouchWmPointer
+                    onCheckedChanged: {
+                        StreamingPreferences.nativeTouchWmPointer = checked
+                    }
+
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 10000
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Bypasses SDL2 touch handling in absolute touch mode and forwards Windows WM_POINTER PT_TOUCH events directly to the host (requires native_pen_touch enabled on Apollo/Sunshine). Does not affect virtual trackpad mode.")
+                }
+
+                CheckBox {
                     id: swapMouseButtonsCheck
                     hoverEnabled: true
                     width: parent.width

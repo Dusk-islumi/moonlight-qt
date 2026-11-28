@@ -134,6 +134,7 @@ public:
     Q_PROPERTY(bool absoluteMouseMode MEMBER absoluteMouseMode NOTIFY absoluteMouseModeChanged)
     Q_PROPERTY(bool alwaysShowLocalCursor READ getAlwaysShowLocalCursor WRITE setAlwaysShowLocalCursor NOTIFY alwaysShowLocalCursorChanged)
     Q_PROPERTY(bool absoluteTouchMode MEMBER absoluteTouchMode NOTIFY absoluteTouchModeChanged)
+    Q_PROPERTY(bool nativeTouchWmPointer READ getNativeTouchWmPointer WRITE setNativeTouchWmPointer NOTIFY nativeTouchWmPointerChanged)
     Q_PROPERTY(bool framePacing MEMBER framePacing NOTIFY framePacingChanged)
     Q_PROPERTY(bool connectionWarnings MEMBER connectionWarnings NOTIFY connectionWarningsChanged)
     Q_PROPERTY(bool configurationWarnings MEMBER configurationWarnings NOTIFY configurationWarningsChanged)
@@ -170,6 +171,12 @@ public:
     bool getAlwaysShowLocalCursor() const;
     void setAlwaysShowLocalCursor(bool alwaysShow);
 
+    // Windows-only opt-in preference (defaults to false).
+    // When enabled alongside absoluteTouchMode, forwards WM_POINTER PT_TOUCH
+    // directly via LiSendTouchEvent() instead of relying on SDL2 touch events.
+    bool getNativeTouchWmPointer() const;
+    void setNativeTouchWmPointer(bool enabled);
+
     // Directly accessible members for preferences
     int width;
     int height;
@@ -186,6 +193,7 @@ public:
     bool absoluteMouseMode;
     bool alwaysShowLocalCursor;
     bool absoluteTouchMode;
+    bool nativeTouchWmPointer;
     bool framePacing;
     bool connectionWarnings;
     bool configurationWarnings;
@@ -227,6 +235,7 @@ signals:
     void absoluteMouseModeChanged();
     void alwaysShowLocalCursorChanged();
     void absoluteTouchModeChanged();
+    void nativeTouchWmPointerChanged();
     void audioConfigChanged();
     void videoCodecConfigChanged();
     void enableHdrChanged();

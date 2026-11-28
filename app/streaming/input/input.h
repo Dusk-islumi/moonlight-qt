@@ -259,6 +259,7 @@ private:
 #ifdef Q_OS_WIN32
     void installWin32PenHook();
     void removeWin32PenHook();
+    bool handleWin32TouchMessage(unsigned int msg, uintptr_t wParam, uint32_t pointerId);
 
     void* m_PenHwnd = nullptr;
     bool m_PenInContact = false;
@@ -267,6 +268,12 @@ private:
     bool m_LoggedSkippedSdlPen = false;
     bool m_AlwaysShowLocalCursor = false;
     SDL_Cursor* m_SystemArrowCursor = nullptr;
+    bool m_NativeTouchWmPointer = false;
+    bool m_LoggedSkippedSdlTouch = false;
+    uint32_t m_LastTouchDiagMotionLogMs = 0;
+    uint32_t m_LastAbsTouchDiagMotionLogMs = 0;
+    QSet<uint32_t> m_ActiveWmTouches;
+    QSet<uint32_t> m_IgnoredWmTouches;
 #endif
 
     static const int k_ButtonMap[];

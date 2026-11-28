@@ -1729,6 +1729,15 @@ bool Session::startConnectionAsync()
         return false;
     }
 
+#ifdef Q_OS_WIN32
+    uint32_t hostFeatureFlags = LiGetHostFeatureFlags();
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                "Host feature flags: 0x%x (LI_FF_PEN_TOUCH_EVENTS=%s, LI_FF_CONTROLLER_TOUCH_EVENTS=%s)",
+                hostFeatureFlags,
+                (hostFeatureFlags & LI_FF_PEN_TOUCH_EVENTS) ? "yes" : "no",
+                (hostFeatureFlags & LI_FF_CONTROLLER_TOUCH_EVENTS) ? "yes" : "no");
+#endif
+
     emit connectionStarted();
     return true;
 }

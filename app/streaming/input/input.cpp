@@ -35,7 +35,8 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
       m_DragButton(0),
       m_NumFingersDown(0)
 #ifdef Q_OS_WIN32
-      , m_AlwaysShowLocalCursor(prefs.getAlwaysShowLocalCursor())
+      , m_AlwaysShowLocalCursor(prefs.getAlwaysShowLocalCursor()),
+      m_NativeTouchWmPointer(prefs.getNativeTouchWmPointer())
 #endif
 {
     // System keys are always captured when running without a DE
@@ -299,6 +300,15 @@ void SdlInputHandler::notifyFocusLost()
     // Raise all keys that are currently pressed. If we don't do this, certain keys
     // used in shortcuts that cause focus loss (such as Alt+Tab) may get stuck down.
     raiseAllKeys();
+
+#ifdef Q_OS_WIN32
+    if (!m_ActiveWmTouches.isEmpty()) {
+        LiSendTouchEvent(LI_TOUCH_EVENT_CANCEL_ALL, 0, 0.0f, 0.0f, 0.0f,
+                         0.0f, 0.0f, LI_ROT_UNKNOWN);
+        m_ActiveWmTouches.clear();
+    }
+    m_IgnoredWmTouches.clear();
+#endif
 }
 
 void SdlInputHandler::notifyFocusGained()
@@ -447,6 +457,51 @@ void SdlInputHandler::setCaptureActive(bool active)
 
 void SdlInputHandler::handleTouchFingerEvent(SDL_TouchFingerEvent* event)
 {
+#ifdef Q_OS_WIN32
+    {
+        bool shouldLog = (event->type != SDL_FINGERMOTION) ||
+                         (event->timestamp - m_LastTouchDiagMotionLogMs >= 150);
+        if (shouldLog) {
+            if (event->type == SDL_FINGERMOTION) {
+                m_LastTouchDiagMotionLogMs = event->timestamp;
+            }
+            const char* touchName = "<unknown>";
+#if SDL_VERSION_ATLEAST(2, 0, 22)
+            int numTouchDevices = SDL_GetNumTouchDevices();
+            for (int i = 0; i < numTouchDevices; i++) {
+                if (event->touchId == SDL_GetTouchDevice(i)) {
+                    const char* name = SDL_GetTouchName(i);
+                    if (name != nullptr) {
+                        touchName = name;
+                    }
+                    break;
+                }
+            }
+#endif
+            int deviceType = -1;
+#if SDL_VERSION_ATLEAST(2, 0, 10)
+            deviceType = (int)SDL_GetTouchDeviceType(event->touchId);
+#endif
+            const char* eventName = (event->type == SDL_FINGERDOWN) ? "DOWN" :
+                                    (event->type == SDL_FINGERUP) ? "UP" :
+                                    (event->type == SDL_FINGERMOTION) ? "MOTION" : "OTHER";
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                        "[TouchDiag/SDL] event=%s touchId=%lld fingerId=%lld deviceType=%d touchName=\"%s\" activeFingers=%d pos=(%.3f,%.3f) pressure=%.3f absTouch=%d wmPointerOptIn=%d",
+                        eventName,
+                        (long long)event->touchId,
+                        (long long)event->fingerId,
+                        deviceType,
+                        touchName,
+                        SDL_GetNumTouchFingers(event->touchId),
+                        event->x,
+                        event->y,
+                        event->pressure,
+                        m_AbsoluteTouchMode ? 1 : 0,
+                        m_NativeTouchWmPointer ? 1 : 0);
+        }
+    }
+#endif
+
 #if SDL_VERSION_ATLEAST(2, 0, 10)
     if (SDL_GetTouchDeviceType(event->touchId) != SDL_TOUCH_DEVICE_DIRECT) {
         // Ignore anything that isn't a touchscreen. We may get callbacks
